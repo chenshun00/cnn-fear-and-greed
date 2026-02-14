@@ -1,0 +1,42 @@
+# tests/test_data_fetcher.py
+import pytest
+from unittest.mock import patch, Mock
+from data_fetcher import DataFetcher
+
+
+def test_parse_fear_greed_index():
+    """测试解析恐慌贪婪指数"""
+    fetcher = DataFetcher()
+    mock_response = Mock()
+    mock_response.json.return_value = {
+        "fear_and_greed": {
+            "score": 45
+        }
+    }
+    with patch.object(fetcher, '_fetch_cnn_data', return_value=mock_response):
+        result = fetcher.get_fear_greed_index()
+        assert 0 <= result <= 100
+
+
+def test_fear_greed_index_bounds():
+    """测试恐慌贪婪指数边界值"""
+    fetcher = DataFetcher()
+    mock_data = {"fear_and_greed": {"score": 75}}
+    result = fetcher._parse_fear_greed_index(mock_data)
+    assert result == 75
+
+
+def test_parse_vix_index():
+    """测试解析VIX指数"""
+    fetcher = DataFetcher()
+    mock_data = {"chart": {"result": [{"meta": {"regularMarketPrice": 22.5}}]}}
+    result = fetcher._parse_vix(mock_data)
+    assert result == 22.5
+
+
+def test_vix_positive():
+    """测试VIX指数为正数"""
+    fetcher = DataFetcher()
+    mock_data = {"chart": {"result": [{"meta": {"regularMarketPrice": 15.0}}]}}
+    result = fetcher._parse_vix(mock_data)
+    assert result > 0

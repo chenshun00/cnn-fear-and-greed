@@ -1,0 +1,15 @@
+# Environment
+.env
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+venv/
+.venv/
+
+# Data
+data/*.db
+
+# IDE
+.vscode/
+.idea/
