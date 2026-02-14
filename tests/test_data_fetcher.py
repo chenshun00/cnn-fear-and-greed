@@ -48,4 +48,4 @@ def test_vix_fallback_on_error():
 
     with patch.object(fetcher, '_fetch_vix_from_web', side_effect=Exception("Network Error")):
         result = fetcher.get_vix()
-        assert result == 20.0  # 默认值
+        assert result == -1.0  # 默认值（获取失败）

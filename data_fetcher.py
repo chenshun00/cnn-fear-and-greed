@@ -37,7 +37,7 @@ class DataFetcher:
             return self._fetch_vix_from_web()
         except Exception as e:
             print(f"获取VIX失败: {e}")
-            return 20.0  # 默认值
+            return -1.0  # 默认值（获取失败）
 
     def _fetch_vix_from_web(self) -> float:
         """从网页抓取VIX指数"""
