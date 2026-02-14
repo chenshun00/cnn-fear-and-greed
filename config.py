@@ -32,16 +32,16 @@ class Config:
     @classmethod
     def from_env(cls) -> "Config":
         """从环境变量加载配置"""
-        storage_mode_str = os.getenv("STORAGE_MODE", "memory")
-        storage_mode = StorageMode(storage_mode_str) if storage_mode_str == "sqlite" else StorageMode.MEMORY
+        storage_mode_str = os.getenv("STORAGE_MODE") or "memory"
+        storage_mode = StorageMode.SQLITE if storage_mode_str == "sqlite" else StorageMode.MEMORY
 
-        email_provider_str = os.getenv("EMAIL_PROVIDER", "qq")
-        email_provider = EmailProvider.QQ if email_provider_str == "qq" else EmailProvider.GMAIL
+        email_provider_str = os.getenv("EMAIL_PROVIDER") or "qq"
+        email_provider = EmailProvider.QQ if email_provider_str.lower() == "qq" else EmailProvider.GMAIL
 
         return cls(
             storage_mode=storage_mode,
             email_provider=email_provider,
-            email_sender=os.getenv("EMAIL_SENDER", ""),
-            email_password=os.getenv("EMAIL_PASSWORD", ""),
-            email_recipient=os.getenv("EMAIL_RECIPIENT", ""),
+            email_sender=os.getenv("EMAIL_SENDER") or "",
+            email_password=os.getenv("EMAIL_PASSWORD") or "",
+            email_recipient=os.getenv("EMAIL_RECIPIENT") or "",
         )
