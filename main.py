@@ -33,15 +33,6 @@ def main():
     # 1. 加载配置
     config = Config.from_env()
 
-    # 调试：输出配置信息
-    print("========== 配置信息 ==========")
-    print(f"STORAGE_MODE: {config.storage_mode.value}")
-    print(f"EMAIL_PROVIDER: {config.email_provider.value}")
-    print(f"EMAIL_SENDER: {config.email_sender}")
-    print(f"EMAIL_PASSWORD: {'*' * len(config.email_password) if config.email_password else '(空)'}")
-    print(f"EMAIL_RECIPIENT: {config.email_recipient}")
-    print("==============================")
-
     # 2. 初始化各模块
     fetcher = DataFetcher()
     analyzer = StrategyAnalyzer()
