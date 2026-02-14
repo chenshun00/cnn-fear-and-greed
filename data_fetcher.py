@@ -4,7 +4,6 @@ from datetime import datetime
 from models import MarketData
 
 CNN_API_URL = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata"
-YAHOO_FINANCE_VIX_URL = "https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX"
 
 
 class DataFetcher:
@@ -31,31 +30,24 @@ class DataFetcher:
         return int(score)
 
     def get_vix(self) -> float:
-        """获取VIX恐慌指数"""
-        response = self._fetch_vix_data()
-        data = response.json()
-        return self._parse_vix(data)
-
-    def _fetch_vix_data(self) -> requests.Response:
-        """获取VIX原始数据"""
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-        }
-        params = {"interval": "1d", "range": "1d"}
-        response = requests.get(
-            YAHOO_FINANCE_VIX_URL, headers=headers, params=params, timeout=30
-        )
-        response.raise_for_status()
-        return response
-
-    def _parse_vix(self, data: dict) -> float:
-        """解析VIX指数"""
+        """获取VIX恐慌指数（使用AKShare，中国可访问）"""
         try:
-            result = data.get("chart", {}).get("result", [{}])[0]
-            price = result.get("meta", {}).get("regularMarketPrice", 20.0)
-            return float(price)
-        except (KeyError, IndexError, TypeError):
+            return self._fetch_vix_via_akshare()
+        except Exception as e:
+            print(f"AKShare获取VIX失败: {e}")
             return 20.0  # 默认值
+
+    def _fetch_vix_via_akshare(self) -> float:
+        """通过AKShare获取VIX指数"""
+        import akshare as ak
+
+        # 获取VIX恐慌指数数据
+        df = ak.index_investing_global(country="美国", index_name="VIX恐慌指数")
+        if df is not None and not df.empty:
+            # 获取最新一条数据的收盘价
+            latest = df.iloc[-1]
+            return float(latest["收盘"])
+        return 20.0  # 默认值
 
     def fetch_all(self) -> MarketData:
         """获取所有数据"""

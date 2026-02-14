@@ -1,6 +1,7 @@
 # tests/test_data_fetcher.py
 import pytest
 from unittest.mock import patch, Mock
+import pandas as pd
 from data_fetcher import DataFetcher
 
 
@@ -26,17 +27,39 @@ def test_fear_greed_index_bounds():
     assert result == 75
 
 
-def test_parse_vix_index():
-    """测试解析VIX指数"""
+def test_vix_via_akshare():
+    """测试通过AKShare获取VIX指数"""
     fetcher = DataFetcher()
-    mock_data = {"chart": {"result": [{"meta": {"regularMarketPrice": 22.5}}]}}
-    result = fetcher._parse_vix(mock_data)
-    assert result == 22.5
+
+    # 模拟AKShare返回的DataFrame
+    mock_df = pd.DataFrame({
+        "日期": ["2026-02-13"],
+        "收盘": [22.5]
+    })
+
+    with patch('data_fetcher.ak.index_investing_global', return_value=mock_df):
+        result = fetcher._fetch_vix_via_akshare()
+        assert result == 22.5
 
 
 def test_vix_positive():
     """测试VIX指数为正数"""
     fetcher = DataFetcher()
-    mock_data = {"chart": {"result": [{"meta": {"regularMarketPrice": 15.0}}]}}
-    result = fetcher._parse_vix(mock_data)
-    assert result > 0
+
+    mock_df = pd.DataFrame({
+        "日期": ["2026-02-13"],
+        "收盘": [15.0]
+    })
+
+    with patch('data_fetcher.ak.index_investing_global', return_value=mock_df):
+        result = fetcher._fetch_vix_via_akshare()
+        assert result > 0
+
+
+def test_vix_fallback_on_error():
+    """测试VIX获取失败时返回默认值"""
+    fetcher = DataFetcher()
+
+    with patch('data_fetcher.ak.index_investing_global', side_effect=Exception("API Error")):
+        result = fetcher.get_vix()
+        assert result == 20.0  # 默认值
