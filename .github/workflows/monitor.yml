@@ -4,7 +4,9 @@ name: Market Monitor
 on:
   schedule:
     # 每天UTC时间1:10执行（北京时间9:10）
-    - cron: '10 1 * * *'
+    # 添加备用时间防止GitHub延迟导致跳过
+    - cron: '10 1 * * *'    # 北京时间 9:10
+    - cron: '30 1 * * *'    # 备用：北京时间 9:30
   workflow_dispatch:  # 支持手动触发
 
 jobs:
