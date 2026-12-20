@@ -3,10 +3,12 @@ name: Market Monitor
 
 on:
   schedule:
-    # GitHub Actions 延迟约 2.5-3 小时
-    # 设置前一天晚上 UTC 时间，延迟后在早上 6:00-7:00 执行
-    - cron: '0 20 * * *'    # UTC 20:00 → 预期北京时间 7:00（延迟 3 小时）
+    # 每天 UTC 22:15（北京时间次日 06:15），实际启动可能延迟
+    - cron: '15 22 * * *'
   workflow_dispatch:  # 支持手动触发
+
+permissions:
+  contents: read
 
 jobs:
   monitor:
@@ -30,6 +32,8 @@ jobs:
       - name: Run monitor
         env:
           STORAGE_MODE: ${{ secrets.STORAGE_MODE }}
+          STRATEGY_MODE: ${{ vars.STRATEGY_MODE }}
+          PORTFOLIO_JSON: ${{ secrets.PORTFOLIO_JSON }}
           EMAIL_PROVIDER: ${{ secrets.EMAIL_PROVIDER }}
           EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
           EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}

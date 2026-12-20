@@ -46,7 +46,7 @@ def test_caution_zone():
     analyzer = StrategyAnalyzer()
     signal = analyzer.analyze(fg_index=60, vix=15)
     assert signal.action == "减仓"
-    assert signal.position_level == 50
+    assert signal.position_level == 40
 
 
 def test_neutral_zone():

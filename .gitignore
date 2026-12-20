@@ -13,3 +13,13 @@ data/*.db
 # IDE
 .vscode/
 .idea/
+
+# Private account snapshots and local previews
+portfolio*.json
+!portfolio.example.json
+*.db
+*.db-*
+.pytest_cache/
+.env.*
+!.env.example
+.ruff_cache/

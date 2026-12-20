@@ -1,9 +1,10 @@
 # tests/test_notifier.py
-from notifier import EmailNotifier
+from datetime import datetime
+from unittest.mock import MagicMock, patch
+
 from config import EmailProvider
 from models import Signal
-from datetime import datetime
-from unittest.mock import Mock, patch, MagicMock
+from notifier import EmailNotifier
 
 
 def test_smtp_config_gmail():

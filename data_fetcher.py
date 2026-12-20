@@ -1,7 +1,10 @@
 # data_fetcher.py
 import re
-import requests
 from datetime import datetime
+from math import isfinite
+
+import requests
+
 from models import MarketData
 
 CNN_API_URL = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata"
@@ -28,14 +31,20 @@ class DataFetcher:
 
     def _parse_fear_greed_index(self, data: dict) -> int:
         """解析恐慌贪婪指数"""
-        score = data.get("fear_and_greed", {}).get("score", 50)
+        block = data.get("fear_and_greed") if isinstance(data, dict) else None
+        raw = block.get("score") if isinstance(block, dict) else None
+        if type(raw) not in (int, float, str):
+            raise ValueError("CNN 未返回有效的 score")
+        score = float(raw)
+        if not isfinite(score) or not 0 <= score <= 100:
+            raise ValueError("CNN score 越界")
         return int(score)
 
     def get_vix(self) -> float:
         """获取VIX恐慌指数（网页抓取方式）"""
         try:
             return self._fetch_vix_from_web()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - 保留 get_vix 旧接口，fetch_all 拒绝负数
             print(f"获取VIX失败: {e}")
             return -1.0  # 默认值（获取失败）
 
@@ -80,9 +89,13 @@ class DataFetcher:
     def fetch_all(self) -> MarketData:
         """获取所有数据"""
         now = datetime.now()
+        fg = self.get_fear_greed_index()
+        vix = self.get_vix()
+        if not isfinite(vix) or vix <= 0:
+            raise ValueError("VIX 暂不可用，本次不生成信号")
         return MarketData(
             date=now,
-            fear_greed_index=self.get_fear_greed_index(),
-            vix=self.get_vix(),
+            fear_greed_index=fg,
+            vix=vix,
             created_at=now,
         )

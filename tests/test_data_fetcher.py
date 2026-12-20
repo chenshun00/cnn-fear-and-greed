@@ -1,6 +1,6 @@
 # tests/test_data_fetcher.py
-import pytest
-from unittest.mock import patch, Mock
+from unittest.mock import Mock, patch
+
 from data_fetcher import DataFetcher
 
 
@@ -26,22 +26,6 @@ def test_fear_greed_index_bounds():
     assert result == 75
 
 
-def test_parse_vix_from_html():
-    """测试从HTML解析VIX指数"""
-    fetcher = DataFetcher()
-
-    # 模拟包含VIX价格的HTML
-    mock_html = '<div class="QuoteStrip-lastPrice">18.52</div>'
-
-    with patch.object(fetcher, '_fetch_vix_from_web') as mock_fetch:
-        # 直接测试正则匹配逻辑
-        import re
-        pattern = r'class="QuoteStrip-lastPrice[^"]*"[^>]*>([\d.]+)'
-        match = re.search(pattern, mock_html)
-        assert match is not None
-        assert float(match.group(1)) == 18.52
-
-
 def test_vix_fallback_on_error():
     """测试VIX获取失败时返回默认值"""
     fetcher = DataFetcher()
@@ -49,3 +33,10 @@ def test_vix_fallback_on_error():
     with patch.object(fetcher, '_fetch_vix_from_web', side_effect=Exception("Network Error")):
         result = fetcher.get_vix()
         assert result == -1.0  # 默认值（获取失败）
+
+
+def test_parse_vix_from_html():
+    with patch("data_fetcher.requests.get") as get:
+        get.return_value.text = '<script>{"quotePrice":"23.70"}</script>'
+        assert DataFetcher().get_vix() == 23.70
+        get.return_value.raise_for_status.assert_called_once()

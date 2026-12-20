@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-CNN恐慌贪婪指数监控系统 - 自动获取市场情绪指标，基于逆向投资策略生成仓位建议，通过邮件发送通知。
+CNN恐慌贪婪指数监控系统 - 自动获取市场情绪指标，默认按情绪分区提醒，可选合并账户风险复核，通过邮件发送通知。
 
 ## 常用命令
 
@@ -12,8 +12,8 @@ CNN恐慌贪婪指数监控系统 - 自动获取市场情绪指标，基于逆�
 # 安装依赖
 pip install -r requirements.txt
 
-# 运行监控
-python main.py
+# 离线预览，不发信
+python main.py --dry-run --fg 20 --vix 35
 
 # 运行所有测试
 python -m pytest tests/ -v
@@ -31,7 +31,9 @@ python -m pytest tests/test_analyzer.py -v
 | `config.py` | 配置管理，支持环境变量加载 |
 | `models.py` | `MarketData` 和 `Signal` 数据类 |
 | `data_fetcher.py` | 获取 CNN 恐慌贪婪指数 + VIX 指数（网页抓取） |
-| `analyzer.py` | 策略分析，基于 FG 和 VIX 生成仓位建议 |
+| `analyzer.py` | guarded 监控和 legacy 历史对照 |
+| `portfolio.py` | 美元账户快照验证、合并及风险评估 |
+| `backtest.py` | 离线滚动回测 |
 | `notifier.py` | 邮件通知，支持 Gmail/QQ |
 | `storage.py` | 数据存储，支持 SQLite/内存模式 |
 | `main.py` | 主程序入口，协调各模块 |
@@ -44,15 +46,6 @@ python -m pytest tests/test_analyzer.py -v
 - `EMAIL_PROVIDER`: `qq` 或 `gmail`
 - `EMAIL_SENDER` / `EMAIL_PASSWORD` / `EMAIL_RECIPIENT`
 
-## 策略规则
+- `STRATEGY_MODE`、`PORTFOLIO_JSON`、`DB_PATH` 见 README。不要提交私人快照、数据库或邮箱授权码。
 
-逆向投资策略：市场恐慌时加仓，贪婪时减仓。关键阈值在 `analyzer.py` 中定义：
-- FG ≤ 25: 满仓/重仓
-- FG 25-30: 加仓
-- FG 50-55: 持有
-- FG > 55: 减仓/清仓
-VIX 作为辅助确认指标。
-
-## GitHub Actions
-
-每天北京时间 9:10 自动执行，配置在 `.github/workflows/monitor.yml`。需要在仓库 Secrets 中设置环境变量。
+默认 `allocation` 提供模型参考比例，`guarded` 可选账户快照复核。旧版规则在 `StrategyAnalyzer.analyze` 中保留。定时任务在 UTC 22:15 调度，测试工作流无需邮件密钥。

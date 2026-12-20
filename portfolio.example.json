@@ -1,0 +1,10 @@
+{
+  "as_of": "YYYY-MM-DD",
+  "floor": 8000,
+  "goal": 15000,
+  "max_tqqq_pct": 0,
+  "accounts": {
+    "account_a": {"cash": 2000, "positions": {"QQQ": 5000, "TQQQ": 500}},
+    "account_b": {"cash": 1000, "positions": {"SPY": 1500}}
+  }
+}

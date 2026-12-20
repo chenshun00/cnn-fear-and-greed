@@ -1,178 +1,113 @@
-# CNN恐慌贪婪指数监控系统
+# CNN 恐慌贪婪指数与 VIX 监控
 
-自动监控CNN恐慌贪婪指数和VIX恐慌指数，基于逆向投资策略生成仓位建议，并通过邮件发送通知。
+保留 CNN 和 CNBC 的行情来源，支持邮件、SQLite 和 GitHub Actions。程序不连接券商，不会下单。
 
-## 快速开始
+## 默认邮件提供模型参考仓位
 
-### 1. 配置环境变量
+默认 `STRATEGY_MODE=allocation`，无需填写个人持仓。邮件列出 QQQ、TQQQ、SPY、SPXL、现金或短期美债的目标占总资产百分比，合计 100%。SPY 是标普 500 ETF，SPX 本身是指数。程序保留既有 CNN 和 CNBC VIX 获取方式，不连接券商、不下单。
 
-复制配置模板：
-```bash
-cp .env.example .env
-```
+模型规则是固定普通指数 ETF 70%，其中 QQQ 42%、SPY 28%。原 CNN/VIX 仓位信号的 10% 转为三倍 ETF 合计，按 TQQQ 60%、SPXL 40% 分配，其余为现金或短期美债。原信号 51–55 的“持有”没有唯一目标，这里指定为 50%，也就是三倍 ETF 合计 5%。三倍 ETF 合计上限 10%，名义股票敞口最高 100%。比例仅为情景参数，并非保证收益或亏损上限。未读取当前持仓，不能识别个人集中度或计算实际交易股数。QQQ 和 SPY 有成分重叠，TQQQ、SPXL 以每日三倍为目标，长期表现受路径影响。
 
-编辑 `.env` 文件，填入邮箱配置：
-```bash
-STORAGE_MODE=memory
-EMAIL_PROVIDER=qq
-EMAIL_SENDER=your_qq@qq.com
-EMAIL_PASSWORD=xxxxxxxxxxxx  # QQ邮箱授权码
-EMAIL_RECIPIENT=your_qq@qq.com
-```
+收到邮件后，信号来自当次抓取数据。历史模拟用前一交易日信号在下一交易日收盘执行，另每月首个交易日再平衡。邮件不是下单信号，不建议为盘中变化不断交易。周末及休市日数据可能为旧值。当前抓取器未验证 CNN 与 VIX 的数据时间或是否收盘，需人工核实后再参考。GitHub 定时任务可能延迟。历史模拟采用事后规则，无法保证未来表现。
 
-### 2. 安装依赖
+`STRATEGY_MODE=guarded` 可恢复此前可选的本地账户快照复核，`STRATEGY_MODE=legacy` 可复现原始仓位表。两个模式都保留。默认 allocation 模式忽略 `PORTFOLIO_JSON`，不需要更新持仓。
+
+## 试运行
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python main.py --dry-run --fg 20 --vix 35
+python main.py --dry-run
 ```
 
-### 3. 运行
+试运行不发送邮件、不写入数据库。未指定指标时会请求行情。
+
+## 可选的组合复核
+
+将 `portfolio.example.json` 复制到 `portfolio.local.json`，更新所有金额和 `as_of` 后运行。示例数值仅用于演示。真实数据请保存在本地或私密配置中。
 
 ```bash
-python main.py
+python main.py --portfolio portfolio.local.json --dry-run --fg 20 --vix 35
 ```
 
-## GitHub Actions 部署
+| 字段 | 含义 |
+|---|---|
+| as_of | 美东快照日期 YYYY-MM-DD。未来或超过 4 个自然日的快照会报错，长假后须重新复核 |
+| floor | 合计资产警戒线，绝对美元金额。请自行设定并保持一致，不能随亏损向下移 |
+| goal | 本次目标金额，须高于 floor |
+| max_tqqq_pct | 情景中的 TQQQ 市值比例上限，0 到 10，默认 0，10 表示 10% |
+| accounts | 按账户别名列出可用现金 cash 和持仓市值 positions，全部采用美元。无需账号、密码或股票成本 |
 
-1. Fork 本仓库
-2. 在仓库 Settings -> Secrets and variables -> Actions 中添加：
-   - `STORAGE_MODE`: memory
-   - `EMAIL_PROVIDER`: qq
-   - `EMAIL_SENDER`: 发件邮箱
-   - `EMAIL_PASSWORD`: 授权码
-   - `EMAIL_RECIPIENT`: 收件邮箱
-3. 每天北京时间9:10自动执行
+例如持有 20 股，每股 50 美元，持仓市值填 1000。现金里不要重复计入证券。仅适用于无融资的多头账户。支持 TQQQ 与 SPXL 按 3 倍、BIL 与 SGOV 按 0 倍、QQQ、QQQM、SPY、VOO、VTI 按 1 倍估算单日股票敞口。其余代码视作普通个股，按 1 倍估算。不要录入其他杠杆产品、反向基金、期权或空头。名义敞口不预测实际盈亏。
 
----
+**计算顺序**
 
-## 策略说明
+1. 合并所有账户的现金和持仓。同一只股票跨账户合并计算，市值超过净值 10% 时提醒复核。三倍 ETF 会单独检查。
+2. 净值达到目标或触及警戒线，暂停显示常规配置。市场恐慌不会覆盖这两个状态。
+3. 对区间内的净值 N，目标敞口金额为 `min(3 × (N − floor), N × (1 + 2 × max_tqqq_pct / 100))`。未超过 N 时由 QQQ 和 BIL 组成。超过 N 时将超额敞口的一半分给 TQQQ，其余资金分给 QQQ。
+4. 提醒展示按该净值计算的**整个账户组合**，不能将金额直接加在现仓上。仅在月末复核，回测用上月末净值算出权重，在下月首个交易日收盘调整。每日通知并非要求每日换仓。
 
-基于逆向投资原则，在市场恐慌时加仓，贪婪时减仓。
+警戒线不能保证本金。跳空、快速下跌、数据延迟和仓位漂移都可能突破警戒线。固定警戒线不会锁定已赚利润。三倍 ETF 的目标是单日倍数，长期收益会受路径影响。策略参数属于研究假设，不提供胜率保证。
 
-### 仓位建议表
+## 邮件和定时任务
 
-| Fear & Greed | VIX | 仓位 | 操作建议 |
-|--------------|-----|------|----------|
-| <= 25 | >= 40 | 100% | 满仓 - 极端恐慌，历史性买入机会 |
-| <= 25 | >= 25 | 100% | 满仓 - 极度恐慌，强买入信号 |
-| <= 25 | < 25 | 90% | 重仓 - 恐慌程度高 |
-| 25-30 | >= 25 | 80% | 加仓 - 恐慌加仓 |
-| 25-30 | >= 18 | 70% | 加仓 - VIX确认 |
-| 25-30 | < 18 | 50% | 中仓 - VIX较低 |
-| 30-35 | >= 18 | 40% | 建仓 - 建仓良机 |
-| 30-35 | < 18 | 25% | 轻仓 - 试探建仓 |
-| 35-50 | >= 18 | 15% | 试探 - 可少量买入 |
-| 35-50 | >= 12 | 5% | 观察 - 市场平稳 |
-| 35-50 | < 12 | 0% | 观察 - 市场可能过热 |
-| 50-55 | - | 持有 | 中性区域，持有不动 |
-| 55-60 | - | 40% | 减仓 - 市场贪婪 |
-| 60-70 | - | 15% | 轻仓 - 过度贪婪 |
-| > 70 | - | 0% | 清仓 - 极度贪婪 |
+本地复制 `.env.example` 为 `.env`，设置邮箱授权码和收件人。运行 `python main.py` 会发送通知，首次建议先试运行。配置快照后，邮件正文和持久化数据库会包含账户金额，注意私密性。
 
----
+| 配置 | 用法 |
+|---|---|
+| EMAIL_PROVIDER | qq 或 gmail |
+| EMAIL_SENDER / EMAIL_PASSWORD / EMAIL_RECIPIENT | 发件人、邮箱授权码、收件人 |
+| STORAGE_MODE | memory 每次通知，sqlite 在同一数据库内按上次成功通知去重 |
+| DB_PATH | 默认 data/monitor.db，原版表首次打开自动补充 alert_key 列 |
+| STRATEGY_MODE | 默认 allocation，可选 guarded 或 legacy |
+| PORTFOLIO_JSON | 可选单行 JSON，等同于上述快照。命令行文件优先。legacy 不接受快照 |
 
-## 参数设置与数据来源
+GitHub Actions 定时保持为 UTC 22:15（北京时间次日 06:15），可能延迟，可手动触发。将邮箱字段、可选的 STORAGE_MODE 和 PORTFOLIO_JSON 放入 Actions Secrets，STRATEGY_MODE 用仓库变量。定时任务不打印账户金额，切勿在公开日志中预览个人快照。使用一次性 runner 时 SQLite 默认不会跨运行保存，请勿把私人数据库提交到仓库。
 
-### 恐慌贪婪指数阈值
+SQLite 在情绪区间、VIX 区间或风险状态改变时通知，参考名义敞口变化达到 10 个百分点时也通知。邮件失败返回非零退出码，不会把该条标记为已发送。
 
-| 参数 | 值 | 数据来源 | 设置理由 |
-|------|-----|----------|----------|
-| `FG_EXTREME_FEAR` | 25 | [CNN官方](https://www.cnn.com/markets/fear-and-greed) + [Finhacker统计](https://www.finhacker.cz/en/fear-and-greed-index-historical-data-and-chart/) | 极度恐慌边界，历史胜率72%，6个月收益+15.6% |
-| `FG_FEAR` | 30 | CNN官方定义 | 恐慌边界，3个月收益+4.5%，胜率65% |
-| `FG_MODERATE` | 35 | [SentimentTrader回测](https://sentimentrader.com/blog/from-maximum-fear-to-extreme-greed) | 30-40区间胜率65%，建仓黄金起点 |
-| `FG_NEUTRAL` | 50 | CNN官方定义 | 中性边界，统计中位数51 |
-| `FG_CAUTION` | 55 | 2024年数据分析 | 46%时间>55，减仓信号 |
-| `FG_GREED` | 60 | [SSRN研究](https://papers.ssrn.com/sol3/Delivery.cfm/5995354.pdf) | 胜率降至48%，大幅减仓 |
-| `FG_EXTREME_GREED` | 70 | Finhacker统计 | FG>70后收益-1.5%，清仓信号 |
+## 离线回测
 
-### VIX阈值
+准备按交易日升序、日期不重复的 CSV，列名为 `date,fg,vix,qqq,tqqq,spxl,bil`。价格应为含分红再投资的正值序列，按共同交易日对齐。提供首个起点前至少一个有效旧信号及完整观察期。旧规则数据缺失或 FG 在 51 至 55 时沿用上次目标。缺失价格不能用零填充。
 
-| 参数 | 值 | 数据来源 | 设置理由 |
-|------|-----|----------|----------|
-| `VIX_LOW` | 12 | [CBOE研究](https://www.cboe.com/insights/posts/inside-volatility-trading-breaking-down-the-vix-index-and-its-correlation-to-the-s-p-500-index/) | VIX<12表示过度自满，往往预示调整 |
-| `VIX_NORMAL` | 18 | VIX历史均值 | 接近长期均值19，正常波动边界 |
-| `VIX_HIGH` | 25 | [Hartford Funds](https://www.hartfordfunds.com/practice-management/client-conversations/managing-volatility/when-fear-runs-high-time-to-buy.html) | 恐慌水平，买入胜率65% |
-| `VIX_EXTREME` | 40 | 极端事件分析 | 十年一遇买入机会(如2024年8月5日VIX飙至65) |
-
----
-
-## 核心研究数据
-
-### 恐慌贪婪指数历史回测
-
-| FG区间 | 未来3个月收益 | 未来6个月收益 | 胜率 |
-|--------|---------------|---------------|------|
-| 0-25（极度恐慌） | +8.2% | +15.6% | 72% |
-| 25-40（恐慌） | +4.5% | +9.8% | 65% |
-| 40-60（中性） | +2.1% | +4.5% | 55% |
-| 60-75（贪婪） | +0.8% | +1.2% | 48% |
-| 75-100（极度贪婪） | -1.5% | -2.3% | 38% |
-
-> 数据来源: [SentimentTrader](https://sentimentrader.com/blog/from-maximum-fear-to-extreme-greed), [Finhacker](https://www.finhacker.cz/en/fear-and-greed-index-historical-data-and-chart/)
-
-### VIX与标普500相关性
-
-| 指标 | 数值 | 来源 |
-|------|------|------|
-| 日收益率相关系数 | **-0.70** | [Macroption](https://www.macroption.com/vix-spx-correlation/) |
-| 组合信号预测准确率 | **68.75%** | [SSRN研究](https://papers.ssrn.com/sol3/Delivery.cfm/5995354.pdf) |
-
-### 情绪持续时间统计 (2011-2026)
-
-| 情绪状态 | 平均持续天数 | 历史占比 |
-|----------|--------------|----------|
-| 极度恐慌 (0-25) | 41.6天 | 15% |
-| 恐慌 (25-40) | 56.8天 | 26% |
-| 中性 (40-60) | 16天 | 18% |
-| 贪婪 (60-75) | 11.8天 | 32% |
-| 极度贪婪 (75-100) | 7.7天 | 10% |
-
-> 数据来源: [Finhacker历史统计](https://www.finhacker.cz/en/fear-and-greed-index-historical-data-and-chart/)
-
----
-
-## 投资建议
-
-### 最佳买入时机
-
-```
-信号强度: ★★★★★
-条件: FG < 25 且 VIX > 25
-历史胜率: 72%
-预期收益: 6个月 +15.6%
+```bash
+python backtest.py market.csv --start 2012-01 --end 2021-12 --years 3 \
+  --initial 10000 --floor 7500 --goal 15000 --max-tqqq-pct 0 \
+  --legacy-tqqq-pct 50 --fee-bps 5
 ```
 
-### 最佳卖出时机
+- 每月第一个交易日收盘从现金开始。legacy 以旧规则百分比配置 TQQQ 与 SPXL，仅在目标变化的下一交易日收盘交易。两者之间 TQQQ 的占比由 legacy-tqqq-pct 指定。剩余持 BIL。qqq 作为买入持有对照，guarded 采用前述月度规则。
+- 每笔证券买卖按成交额收取成本，默认 5 个基点。允许碎股，不计税、汇兑和点差。不使用当天收盘信号赚取当天收益。
+- 输出先达到目标、先触及警戒线、到期均未达到的起点数，以及从高点到首次触线或到期的最大回撤。重叠样本不代表独立概率。初始资金为现金，真实转仓成本与账户净值可能不同。
+- 附带测试使用合成小样本，不分发第三方历史行情。
 
+## 测试
+
+```bash
+python -m pip install pytest
+python -m pytest -q
 ```
-信号强度: ★★★★★
-条件: FG > 70
-历史胜率: 62% (避免亏损)
-预期收益: 若不卖出，3个月 -1.5%
-```
 
-### 核心原则
+离线测试不需要邮箱授权。参见 [CNN](https://www.cnn.com/markets/fear-and-greed)、[VIX](https://www.cnbc.com/quotes/.VIX)、[TQQQ 产品说明](https://www.proshares.com/our-etfs/leveraged-and-inverse/tqqq)。
 
-1. **组合使用指标**: FG+VIX组合准确率68.75%，比单独使用高20%
-2. **逆向投资**: 市场恐慌时买入，贪婪时卖出
-3. **耐心等待**: 极端贪婪平均只持续7.7天，极度恐慌持续41.6天
-4. **分批操作**: 不要试图精确抄底/逃顶，分批进出更安全
+## legacy 历史规则对照
 
----
+下面的百分比只用于复现旧版。它不读取实际仓位，例如原来只持有 5%，旧规则发出“减仓至 40%”时照做反而会增加仓位。新版默认关闭这类指令。
 
-## 参考文献
-
-- [CNN Fear & Greed Index](https://www.cnn.com/markets/fear-and-greed) - 官方指数
-- [Fear & Greed Index as a Predictor for S&P 500](https://papers.ssrn.com/sol3/Delivery.cfm/5995354.pdf) - SSRN学术研究
-- [Finhacker Historical Data](https://www.finhacker.cz/en/fear-and-greed-index-historical-data-and-chart/) - 2011-2026历史统计
-- [CBOE VIX Research](https://www.cboe.com/insights/posts/inside-volatility-trading-breaking-down-the-vix-index-and-its-correlation-to-the-s-p-500-index/) - VIX官方研究
-- [Hartford Funds - When Fear Runs High](https://www.hartfordfunds.com/practice-management/client-conversations/managing-volatility/when-fear-runs-high-time-to-buy.html) - 投资策略研究
-- [VIX S&P500 Correlation](https://www.macroption.com/vix-spx-correlation/) - 相关性分析
-
----
-
-## 获取QQ邮箱授权码
-
-1. 登录 QQ邮箱网页版
-2. 设置 -> 账户 -> POP3/SMTP服务
-3. 开启服务，获取16位授权码
+| Fear & Greed | VIX | 仓位 |
+|--------------|-----|------|
+| <= 25 | >= 40 | 100% |
+| <= 25 | 25 至 < 40 | 100% |
+| <= 25 | < 25 | 90% |
+| 26–30 | >= 25 | 80% |
+| 26–30 | 18 至 < 25 | 70% |
+| 26–30 | < 18 | 50% |
+| 31–35 | >= 18 | 40% |
+| 31–35 | < 18 | 25% |
+| 36–50 | >= 18 | 15% |
+| 36–50 | 12 至 < 18 | 5% |
+| 36–50 | < 12 | 0% |
+| 51–55 | 任意 | 持有 |
+| 56–60 | 任意 | 40% |
+| 61–70 | 任意 | 15% |
+| > 70 | 任意 | 0% |

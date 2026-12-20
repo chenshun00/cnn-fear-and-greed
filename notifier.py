@@ -1,8 +1,12 @@
 # notifier.py
 import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+import ssl
 from datetime import datetime
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from html import escape
+from typing import ClassVar
+
 from config import EmailProvider
 from models import Signal
 
@@ -10,7 +14,7 @@ from models import Signal
 class EmailNotifier:
     """邮件通知服务"""
 
-    SMTP_CONFIGS = {
+    SMTP_CONFIGS: ClassVar[dict] = {
         EmailProvider.GMAIL: {
             "host": "smtp.gmail.com",
             "port": 587,
@@ -50,7 +54,10 @@ class EmailNotifier:
         msg = MIMEMultipart("alternative")
         msg["From"] = self.sender
         msg["To"] = self.recipient
-        msg["Subject"] = self._format_subject(signal.action, signal.position_level)
+        if signal.alert_key:
+            msg["Subject"] = f"【市场与风险提醒】{signal.action}"
+        else:
+            msg["Subject"] = self._format_subject(signal.action, signal.position_level)
 
         text = self._format_text_content(signal)
         html = self._format_html_content(signal)
@@ -65,6 +72,10 @@ class EmailNotifier:
         date_str = signal.date.strftime("%Y-%m-%d")
         position_str = f"{signal.position_level}%" if signal.position_level >= 0 else "保持当前"
 
+        if signal.alert_key:
+            return (f"市场监控 ({date_str})\nCNN 恐慌贪婪指数 {signal.fear_greed_index}"
+                    f" · VIX {signal.vix:.2f}\n{signal.action}\n\n{signal.reason}\n"
+                    "\n仅供人工复核，未执行任何交易。")
         return f"""市场指标 ({date_str})
 =====================================
 恐慌贪婪指数: {signal.fear_greed_index}
@@ -84,6 +95,9 @@ VIX指数: {signal.vix:.2f}
         date_str = signal.date.strftime("%Y-%m-%d")
         position_str = f"{signal.position_level}%" if signal.position_level >= 0 else "保持当前"
 
+        if signal.alert_key:
+            content = escape(self._format_text_content(signal)).replace("\n", "<br>")
+            return f'<!DOCTYPE html><html lang="zh"><body>{content}</body></html>'
         return f"""
 <!DOCTYPE html>
 <html>
@@ -97,7 +111,7 @@ VIX指数: {signal.vix:.2f}
     <hr>
     <p>• <strong>操作:</strong> {signal.action}</p>
     <p>• <strong>建议仓位:</strong> {position_str}</p>
-    <p>• <strong>依据:</strong> {signal.reason}</p>
+    <p>• <strong>依据:</strong> {escape(signal.reason)}</p>
 
     <hr>
     <p style="color: #666; font-size: 12px;">⚠️ 提示: 此为参考建议,请结合自身情况决策。</p>
@@ -108,13 +122,13 @@ VIX指数: {signal.vix:.2f}
     def _send_email(self, msg: MIMEMultipart) -> bool:
         """发送邮件"""
         try:
-            with smtplib.SMTP(self.config["host"], self.config["port"]) as server:
-                server.starttls()
+            with smtplib.SMTP(self.config["host"], self.config["port"], timeout=30) as server:
+                server.starttls(context=ssl.create_default_context())
                 server.login(self.sender, self.password)
                 server.sendmail(self.sender, self.recipient, msg.as_string())
             return True
-        except Exception as e:
-            print(f"发送邮件失败: {e}")
+        except Exception as e:  # noqa: BLE001 - SMTP 边界统一返回失败，调用方停止任务
+            print(f"发送邮件失败（{type(e).__name__}）")
             return False
 
     def send_error(self, error_message: str) -> bool:

@@ -1,8 +1,8 @@
 # storage.py
-import sqlite3
 import os
+import sqlite3
 from datetime import datetime
-from typing import Optional
+
 from config import StorageMode
 from models import MarketData, Signal
 
@@ -10,7 +10,7 @@ from models import MarketData, Signal
 class DataStorage:
     """数据存储（支持SQLite和内存模式）"""
 
-    def __init__(self, mode: StorageMode, db_path: str = None):
+    def __init__(self, mode: StorageMode, db_path: str | None = None):
         self.mode = mode
         if mode == StorageMode.SQLITE:
             self.db_path = db_path or "data/monitor.db"
@@ -18,7 +18,7 @@ class DataStorage:
 
     def _init_db(self):
         """初始化数据库表"""
-        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
 
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("""
@@ -43,6 +43,9 @@ class DataStorage:
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(signals)")}
+            if "alert_key" not in columns:
+                conn.execute("ALTER TABLE signals ADD COLUMN alert_key TEXT NOT NULL DEFAULT ''")
             conn.commit()
 
     def save_market_data(self, data: MarketData):
@@ -55,7 +58,7 @@ class DataStorage:
                 INSERT OR REPLACE INTO market_data
                 (date, fear_greed_index, vix, created_at)
                 VALUES (?, ?, ?, ?)
-            """, (data.date.date(), data.fear_greed_index, data.vix, data.created_at))
+            """, (data.date.date().isoformat(), data.fear_greed_index, data.vix, data.created_at.isoformat()))
             conn.commit()
 
     def save_signal(self, signal: Signal):
@@ -66,10 +69,10 @@ class DataStorage:
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("""
                 INSERT INTO signals
-                (date, fear_greed_index, vix, action, position_level, reason, sent)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (signal.date, signal.fear_greed_index, signal.vix,
-                  signal.action, signal.position_level, signal.reason, signal.sent))
+                (date, fear_greed_index, vix, action, position_level, reason, sent, alert_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (signal.date.isoformat(), signal.fear_greed_index, signal.vix,
+                  signal.action, signal.position_level, signal.reason, signal.sent, signal.alert_key))
             conn.commit()
 
     def get_latest_data(self, days: int = 30) -> list[MarketData]:
@@ -92,16 +95,17 @@ class DataStorage:
                 created_at=datetime.fromisoformat(row["created_at"])
             ) for row in rows]
 
-    def get_latest_signal(self) -> Optional[Signal]:
+    def get_latest_signal(self, *, sent_only=False) -> Signal | None:
         """获取最近的交易信号"""
         if self.mode != StorageMode.SQLITE:
             return None
 
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
-            cursor = conn.execute("""
-                SELECT * FROM signals ORDER BY created_at DESC LIMIT 1
-            """)
+            cursor = conn.execute(
+                "SELECT * FROM signals WHERE (? = 0 OR sent = 1) ORDER BY id DESC LIMIT 1",
+                (int(sent_only),),
+            )
             row = cursor.fetchone()
 
             if row:
@@ -112,7 +116,8 @@ class DataStorage:
                     action=row["action"],
                     position_level=row["position_level"],
                     reason=row["reason"],
-                    sent=bool(row["sent"])
+                    sent=bool(row["sent"]),
+                    alert_key=row["alert_key"],
                 )
             return None
 

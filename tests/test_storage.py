@@ -2,9 +2,10 @@
 import os
 import tempfile
 from datetime import datetime
-from storage import DataStorage
+
 from config import StorageMode
 from models import MarketData, Signal
+from storage import DataStorage
 
 
 def test_memory_mode_no_persistence():

@@ -1,6 +1,7 @@
 # tests/test_config.py
 from config import Config, EmailProvider, StorageMode
 
+
 def test_default_config():
     config = Config()
     assert config.storage_mode == StorageMode.MEMORY
